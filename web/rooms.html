@@ -171,10 +171,7 @@ body{font-family:'Space Grotesk',sans-serif;background:#080808;color:#fff;min-he
 
 <script src="/socket.io/socket.io.js"></script>
 <script>
-const devMode = new URLSearchParams(window.location.search).get('dev') === 'REMOVED' || localStorage.getItem('devMode') === 'REMOVED';
-if (new URLSearchParams(window.location.search).get('dev') === 'REMOVED') {
-    localStorage.setItem('devMode', 'REMOVED');
-}
+const devMode = new URLSearchParams(window.location.search).get('dev') === 'REMOVED';
 if (devMode) {
     const startBtn = document.getElementById('start-btn') || document.querySelector('[id*=start]') || document.querySelector('[id*=play]');
     if (startBtn) {
