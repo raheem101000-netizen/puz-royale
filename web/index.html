@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Puz Royale — Multiplayer</title>
+<title>Puz Royale — Solo vs bots</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body { background: #05050f; font-family: 'Space Grotesk', system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
@@ -20,13 +21,6 @@ body { background: #05050f; font-family: 'Space Grotesk', system-ui, sans-serif;
 #solo-btn { background: #50c8ff; color: #020818; }
 #multi-btn { background: #b450ff; color: #fff; }
 /* Lobby */
-#lobby { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 40px; background: rgba(0,0,0,0.8); border-radius: 12px; min-width: 320px; }
-#lobby h2 { color: #4CFF6C; font-size: 24px; letter-spacing: 2px; }
-#lobby p { color: rgba(255,255,255,0.5); font-size: 13px; }
-#lobby input { width: 100%; padding: 10px 14px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; color: #fff; font-size: 14px; outline: none; }
-#lobby input::placeholder { color: rgba(255,255,255,0.3); }
-#lobby button { width: 100%; padding: 11px; background: #4CFF6C; color: #111; border: none; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
-#lobby button:hover { background: #2ecc71; }
 #player-list { width: 100%; display: flex; flex-direction: column; gap: 6px; min-height: 20px; }
 .player-item { display: flex; align-items: center; gap: 8px; font-size: 13px; color: rgba(255,255,255,0.8); }
 .player-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
@@ -67,23 +61,12 @@ canvas { display: block; width: 100%; border-radius: 0 0 6px 6px; cursor: crossh
       <p>You vs 7 bots — last one standing wins</p>
       <button id="solo-btn">Play Solo</button>
     </div>
-    <div class="mode-card" onclick="chooseMulti()">
-      <h3>Multiplayer</h3>
+    <div class="mode-card" onclick="location.href='/rooms'">
+      <h3>Online</h3>
       <p>Play with friends — create a room and share the code</p>
       <button id="multi-btn">Play Online</button>
     </div>
   </div>
-</div>
-
-<div id="lobby" style="display:none">
-  <h2>PUZ ROYALE</h2>
-  <p>You vs bots — last one standing wins</p>
-  <p style="color:rgba(255,255,255,0.3);font-size:11px;">Share room code with friends to play together</p>
-  <input id="name-input" type="text" placeholder="Your name" maxlength="16">
-  <input id="room-input" type="text" placeholder="Room code" maxlength="20">
-  <button id="join-btn">Join / Create Room</button>
-  <div id="player-list"></div>
-  <button id="start-btn">Start Game</button>
 </div>
 
 <div id="gw">
@@ -105,156 +88,24 @@ canvas { display: block; width: 100%; border-radius: 0 0 6px 6px; cursor: crossh
     <div id="result-place"></div>
     <div id="result-sub"></div>
     <button id="again-btn">Play Again</button>
-    <button id="back-btn">Back to Lobby</button>
+    <button id="back-btn">Menu</button>
   </div>
 </div>
 
-<script src="/socket.io/socket.io.js"></script>
 <script>
-// ── URL param detection (Stripe return + Curvytron arrival) ──
-(function(){
-    const params = new URLSearchParams(window.location.search);
-    if(params.get('mode') === 'multiplayer' && params.get('room') && params.get('paid') === 'true') {
-        window._puzFromCurv = true;
-        window._puzRoomId = params.get('room');
-        window._puzPaid = true;
-    }
-    // Legacy Stripe return
-    if(params.get('paid') === 'true' && params.get('room')) {
-        window._puzPaid = true;
-        window._puzPaidRoom = params.get('room');
-    }
-})();
-</script>
-<script>
-// ── Check URL params — if coming from Curvytron room, skip screens ──
-(function(){
-    const p = new URLSearchParams(window.location.search);
-    const urlRoom = p.get('room');
-    const urlMode = p.get('mode');
-    if(urlRoom && urlMode === 'multiplayer'){
-        // Hide mode screen, skip lobby, go straight to multiplayer game
-        document.getElementById('mode-screen').style.display = 'none';
-        document.getElementById('lobby').style.display = 'none';
-        document.getElementById('gw').style.display = 'block';
-        // Set globals before game code loads
-        window._puzUrlRoom = urlRoom;
-        window._puzUrlMode = 'multiplayer';
-    }
-})();
-
-// ── Multiplayer state ──
-const socket = io();
-let myId = null, myRoom = null, myName = 'Player';
-let isHost = false, lobbyPlayerCount = 1;
-let gameMode = 'solo'; // 'solo' | 'multiplayer'
-let remotePlayers = {}; // id -> {x,y,angle,hp,alive,color,name,isBot,r}
-const MP_COLORS = ['#4CFF6C','#FF4444','#FFD700','#4BA8FF','#FF8C00','#DA70D6','#00CED1','#FF69B4'];
-let myColor = MP_COLORS[Math.floor(Math.random() * MP_COLORS.length)];
-let posInterval = null;
-
-socket.on('connect', () => {
-    myId = socket.id;
-    // Arrival from Curvytron77 room system (paid=true in URL)
-    if(window._puzFromCurv && window._puzRoomId) {
-        gameMode = 'multiplayer';
-        myRoom = window._puzRoomId;
-        myName = 'Player ' + Math.floor(Math.random() * 1000);
-        socket.emit('puz:join', {roomId: myRoom, name: myName, color: myColor});
-        setTimeout(() => {
-            socket.emit('puz:start', {roomId: myRoom});
-        }, 500);
-        return;
-    }
-    // Legacy auto-join from Curvytron room redirect
-    if(window._puzUrlRoom && window._puzUrlMode === 'multiplayer'){
-        gameMode = 'multiplayer';
-        myRoom = window._puzUrlRoom;
-        myName = 'Player';
-        socket.emit('puz:join', {roomId: myRoom, name: myName, color: myColor});
-        isHost = false; lobbyPlayerCount = 2;
-        startGame();
-    }
-});
+// ── Solo vs bots: everything runs in the browser ──
+const PLAYER_COLORS = ['#4CFF6C','#FF4444','#FFD700','#4BA8FF','#FF8C00','#DA70D6','#00CED1','#FF69B4'];
+const myColor = PLAYER_COLORS[Math.floor(Math.random() * PLAYER_COLORS.length)];
 
 function chooseSolo() {
-    gameMode = 'solo';
     document.getElementById('mode-screen').style.display = 'none';
     document.getElementById('gw').style.display = 'block';
-    isHost = true; lobbyPlayerCount = 1;
     startGame();
 }
 
-function chooseMulti() {
-    gameMode = 'multiplayer';
-    document.getElementById('mode-screen').style.display = 'none';
-    document.getElementById('lobby').style.display = 'flex';
-}
-
-document.getElementById('join-btn').addEventListener('click', () => {
-    const name = document.getElementById('name-input').value.trim() || 'Player';
-    const room = document.getElementById('room-input').value.trim();
-    if(!room) return alert('Enter a room code');
-    myName = name;
-    myRoom = room;
-    socket.emit('puz:join', { roomId: room, name, color: myColor });
-    document.getElementById('join-btn').disabled = true;
-});
-
-socket.on('puz:lobby', ({players, hostId}) => {
-    isHost = (hostId === myId);
-    lobbyPlayerCount = players.length;
-    const list = document.getElementById('player-list');
-    list.innerHTML = players.map(p =>
-        `<div class="player-item"><div class="player-dot" style="background:${p.color}"></div><span>${p.name}${p.id===hostId?' 👑':''}</span></div>`
-    ).join('');
-    document.getElementById('start-btn').style.display = isHost ? 'block' : 'none';
-});
-
-document.getElementById('start-btn').addEventListener('click', () => {
-    // Trigger payment first if not already paid
-    const devMode = new URLSearchParams(window.location.search).get('dev') === 'REMOVED';
-    if (!devMode && !window._puzPaid && gameMode === 'multiplayer') {
-        fetch('/create-multiplayer-checkout', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ roomId: myRoom, playerName: myName })
-        })
-        .then(r => r.json())
-        .then(data => { if (data.url) window.location.href = data.url; })
-        .catch(err => console.error('Payment error:', err));
-        return;
-    }
-    socket.emit('puz:start', { roomId: myRoom });
-});
-
-socket.on('puz:started', data => {
-    walls = data.walls;
-    gameWalls = data.walls;
-    document.getElementById('lobby').style.display = 'none';
-    document.getElementById('gw').style.display = 'block';
-    // Remove any existing puz:state listeners to prevent duplicates
-    socket.off('puz:state');
-    socket.off('puz:kill');
-    socket.off('puz:end');
-    socket.off('puz:zone');
-    window.startGame();
-});
-
-socket.on('puz:position', data => {
-    if(data.id !== myId) remotePlayers[data.id] = data;
-});
-
-socket.on('puz:zone', ({zoneSize: z, zoneTimer: t}) => {
-    if(gameMode === 'multiplayer' && !isHost) {
-        targetZoneSize = z;
-        document.getElementById('zone-txt').textContent = 'Zone closing: ' + Math.max(0, t) + 's';
-    }
-});
-
 document.getElementById('again-btn').addEventListener('click', () => {
     document.getElementById('result-screen').style.display = 'none';
-    if(myRoom) { socket.emit('puz:start', { roomId: myRoom }); } else { startGame(); }
+    startGame();
 });
 
 document.getElementById('back-btn').addEventListener('click', () => {
@@ -263,7 +114,12 @@ document.getElementById('back-btn').addEventListener('click', () => {
     document.getElementById('mode-screen').style.display = 'flex';
 });
 
-// ── Game (based exactly on original) ──
+// PLAY NOW on the homepage links to /play?mode=solo and starts a match straight away
+if (new URLSearchParams(location.search).get('mode') === 'solo') {
+    window.addEventListener('DOMContentLoaded', () => chooseSolo());
+}
+
+// ── Game ──
 (function(){
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -277,26 +133,15 @@ const BOT_SHOOT_RANGE = 220, BOT_SHOOT_RATE = 90;
 const MAX_HP = 100, TOTAL = 8;
 
 let keys = {}, mouseX = 0, mouseY = 0, mouseDown = false;
-let predicted = { x: 0, y: 0, angle: 0, initialized: false };
 let player, bots, bullets, walls;
-let gameWalls = [];
 let gameActive = false, placement = 0;
-let zoneTimer = 30, zoneInterval = null, zoneSize = 0, targetZoneSize = 0;
+let zoneTimer = 30, zoneInterval = null, zoneSize = 0;
 let animId = null, frameCount = 0;
 
-let _lastMouseLog = 0;
 canvas.addEventListener('mousemove', e => {
     const r = canvas.getBoundingClientRect();
     mouseX = (e.clientX - r.left) * (W / r.width);
     mouseY = (e.clientY - r.top) * (H / r.height);
-    if(predicted.initialized){
-        predicted.angle = Math.atan2(mouseY - predicted.y, mouseX - predicted.x);
-    }
-    const now = Date.now();
-    if(now - _lastMouseLog > 2000){
-        _lastMouseLog = now;
-        console.log('mousemove angle:', predicted.angle, 'initialized:', predicted.initialized);
-    }
 });
 canvas.addEventListener('mousedown', e => { if(e.button===0) mouseDown=true; });
 canvas.addEventListener('mouseup', e => { if(e.button===0) mouseDown=false; });
@@ -454,7 +299,9 @@ function killEntity(e){
     if(!e.alive) return;
     e.alive=false; placement++;
     if(e===player){
-        setTimeout(()=>showResult(placement),600);
+        // place = the bots still standing + 1 (the old code showed the death count, so dying first read as "1st")
+        const place=countAlive()+1;
+        setTimeout(()=>showResult(place),600);
         stopGame();
     } else {
         addElim(e.name||'Bot', e.color);
@@ -465,11 +312,6 @@ function killEntity(e){
 }
 
 function countAlive(){
-    if(gameMode === 'multiplayer'){
-        let n = player.alive ? 1 : 0;
-        Object.values(remotePlayers).forEach(rp => { if(rp.alive && !rp.isBot) n++; });
-        return n;
-    }
     let n=player.alive?1:0;
     bots.forEach(b=>{ if(b.alive) n++; });
     return n;
@@ -538,25 +380,6 @@ function drawEntity(e){
     ctx.restore();
 }
 
-function drawRemoteEntity(e){
-    if(!e.alive) return;
-    const r=e.r||8;
-    ctx.save(); ctx.translate(e.x,e.y);
-    ctx.beginPath(); ctx.arc(0,0,r+2,0,Math.PI*2); ctx.fillStyle='rgba(0,0,0,0.3)'; ctx.fill();
-    ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.fillStyle=e.color; ctx.fill();
-    const gx=Math.cos(e.angle||0)*(r+4), gy=Math.sin(e.angle||0)*(r+4);
-    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(gx,gy);
-    ctx.strokeStyle='rgba(255,255,255,0.9)'; ctx.lineWidth=3; ctx.lineCap='round'; ctx.stroke();
-    const hpW=r*2.2, hpX=-hpW/2, hpY=-r-7;
-    ctx.fillStyle='rgba(0,0,0,0.5)'; ctx.fillRect(hpX,hpY,hpW,4);
-    const pct=Math.max(0,(e.hp||0)/(e.maxHp||100));
-    ctx.fillStyle=pct>0.5?'#4CFF6C':pct>0.25?'#FFD700':'#FF4444';
-    ctx.fillRect(hpX,hpY,hpW*pct,4);
-    ctx.fillStyle='rgba(255,255,255,0.7)'; ctx.font='9px system-ui'; ctx.textAlign='center';
-    ctx.fillText(e.name||'', 0, -r-10);
-    ctx.restore();
-}
-
 function showResult(place){
     const suffs=['st','nd','rd','th','th','th','th','th'];
     const suff=suffs[Math.min(place-1,7)];
@@ -575,8 +398,6 @@ function gameLoop(){
     bots.forEach(updateBot);
     updateBullets();
     drawMap();
-    // Draw remote players (other humans + host's bots)
-    Object.values(remotePlayers).forEach(rp => { if(rp.alive) drawRemoteEntity(rp); });
     bots.forEach(drawEntity);
     drawEntity(player);
     bullets.forEach(b=>{
@@ -589,195 +410,31 @@ function gameLoop(){
 function startZone(){
     zoneTimer=30;
     document.getElementById('zone-txt').textContent='Zone closing: 30s';
-    if(gameMode === 'multiplayer' && !isHost) return; // non-host syncs from host
     zoneInterval=setInterval(()=>{
         zoneTimer--;
         document.getElementById('zone-txt').textContent='Zone closing: '+Math.max(0,zoneTimer)+'s';
         if(zoneTimer<=0){ zoneSize+=18; zoneTimer=12; }
-        if(gameMode === 'multiplayer' && isHost && myRoom){
-            socket.emit('puz:zone', {roomId:myRoom, zoneSize, zoneTimer});
-        }
     },1000);
 }
 
 function stopGame(){
     gameActive=false; cancelAnimationFrame(animId);
     if(zoneInterval){clearInterval(zoneInterval);zoneInterval=null;}
-    if(posInterval){clearInterval(posInterval);posInterval=null;}
 }
 
 window.startGame = function(){
     mouseDown = false;
+    if(zoneInterval){clearInterval(zoneInterval);zoneInterval=null;}
+    cancelAnimationFrame(animId);
     document.getElementById('elim-feed').innerHTML='';
-    remotePlayers={};
     walls=generateWalls();
     player=mkPlayer();
-    if(gameMode === 'solo'){
-        bots=Array.from({length:TOTAL-1},(_,i)=>mkBot(i));
-        bullets=[]; zoneSize=0; placement=0; frameCount=0;
-        gameActive=true;
-        updateHUD();
-        startZone();
-        animId=requestAnimationFrame(gameLoop);
-    } else {
-        // MULTIPLAYER — pure server renderer like Curvytron
-        mouseDown = false;
-        bots = []; bullets = []; zoneSize = 0; placement = 0; frameCount = 0;
-        gameActive = true;
-
-        // State from server
-        let mpState = { players: [], bullets: [], zoneSize: 0, aliveCount: 0 };
-
-        // Render loop — just draws mpState at 60fps
-        function mpRenderLoop(){
-            if(!gameActive) return;
-            if(zoneSize < targetZoneSize) zoneSize += 0.5;
-            ctx.fillStyle='#111111'; ctx.fillRect(0,0,W,H);
-            ctx.fillStyle='#1a1a1a';
-            for(let x=0;x<W;x+=30) for(let y=0;y<H;y+=30) if((x/30+y/30)%2===0) ctx.fillRect(x,y,30,30);
-            const zs = mpState.zoneSize;
-            if(zs>0){
-                ctx.fillStyle='rgba(255,50,50,0.18)';
-                ctx.fillRect(0,0,W,zs); ctx.fillRect(0,H-zs,W,zs);
-                ctx.fillRect(0,zs,zs,H-zs*2); ctx.fillRect(W-zs,zs,zs,H-zs*2);
-                ctx.strokeStyle='rgba(255,80,80,0.8)'; ctx.lineWidth=2;
-                ctx.strokeRect(zs,zs,W-zs*2,H-zs*2);
-            }
-            walls.forEach(w=>{ ctx.fillStyle='#8B0000'; ctx.fillRect(w.x,w.y,w.w,w.h); ctx.fillStyle='rgba(255,0,0,0.1)'; ctx.fillRect(w.x,w.y,w.w,6); ctx.strokeStyle='#600000'; ctx.lineWidth=1; ctx.strokeRect(w.x,w.y,w.w,w.h); });
-            mpState.players.forEach(p => {
-                if(!p.alive) return;
-                const isMe = p.id === myId;
-                const drawX = isMe && predicted.initialized ? predicted.x : p.x;
-                const drawY = isMe && predicted.initialized ? predicted.y : p.y;
-                const drawAngle = isMe && predicted.initialized ? predicted.angle : (p.angle||0);
-                if(isMe && frameCount % 120 === 0) console.log('drawAngle for local player:', drawAngle, 'predicted.angle:', predicted.angle);
-                const r = p.r || 8;
-                ctx.save(); ctx.translate(drawX, drawY);
-                ctx.beginPath(); ctx.arc(0,0,r+2,0,Math.PI*2); ctx.fillStyle='rgba(0,0,0,0.3)'; ctx.fill();
-                ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.fillStyle=p.color||'#fff'; ctx.fill();
-                if(isMe){ ctx.beginPath(); ctx.arc(0,0,r+3,0,Math.PI*2); ctx.strokeStyle='rgba(255,255,255,0.5)'; ctx.lineWidth=2; ctx.stroke(); }
-                const gx=Math.cos(drawAngle)*(r+4), gy=Math.sin(drawAngle)*(r+4);
-                ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(gx,gy);
-                ctx.strokeStyle='rgba(255,255,255,0.9)'; ctx.lineWidth=3; ctx.lineCap='round'; ctx.stroke();
-                const hpW=r*2.2, hpX=-hpW/2, hpY=-r-7;
-                ctx.fillStyle='rgba(0,0,0,0.5)'; ctx.fillRect(hpX,hpY,hpW,4);
-                const pct=Math.max(0,(p.hp||0)/(p.maxHp||100));
-                ctx.fillStyle=pct>0.5?'#4CFF6C':pct>0.25?'#FFD700':'#FF4444';
-                ctx.fillRect(hpX,hpY,hpW*pct,4);
-                ctx.fillStyle='rgba(255,255,255,0.7)'; ctx.font='10px system-ui'; ctx.textAlign='center';
-                ctx.fillText(p.name||'', 0, -r-10);
-                if(isMe){
-                    const mx=mouseX-drawX, my=mouseY-drawY;
-                    ctx.strokeStyle='rgba(255,255,255,0.5)'; ctx.lineWidth=1; ctx.setLineDash([3,3]);
-                    ctx.beginPath(); ctx.moveTo(mx-10,my); ctx.lineTo(mx+10,my); ctx.stroke();
-                    ctx.beginPath(); ctx.moveTo(mx,my-10); ctx.lineTo(mx,my+10); ctx.stroke();
-                    ctx.setLineDash([]);
-                }
-                ctx.restore();
-            });
-            mpState.bullets.forEach(b=>{
-                ctx.beginPath(); ctx.arc(b.x,b.y,BULLET_R,0,Math.PI*2);
-                ctx.fillStyle=b.color; ctx.fill();
-            });
-
-            animId = requestAnimationFrame(mpRenderLoop);
-        }
-
-        predicted = { x: 0, y: 0, angle: 0, initialized: false };
-
-        function predictMove(){
-            if(!predicted.initialized) return;
-
-            // Only update position if walls are loaded
-            if(gameWalls.length === 0) return;
-
-            let dx=0, dy=0;
-            if(keys['ArrowUp']||keys['KeyW']) dy=-1;
-            if(keys['ArrowDown']||keys['KeyS']) dy=1;
-            if(keys['ArrowLeft']||keys['KeyA']) dx=-1;
-            if(keys['ArrowRight']||keys['KeyD']) dx=1;
-            if(dx&&dy){dx*=0.707;dy*=0.707;}
-            if(!dx && !dy) return;
-
-            const speed=2.4, r=7;
-            const nx=predicted.x+dx*speed;
-            const ny=predicted.y+dy*speed;
-            if(nx-r>=0&&nx+r<=W&&!gameWalls.some(w=>nx+r>w.x&&nx-r<w.x+w.w&&predicted.y+r>w.y&&predicted.y-r<w.y+w.h)){
-                predicted.x=nx;
-            }
-            if(ny-r>=0&&ny+r<=H&&!gameWalls.some(w=>predicted.x+r>w.x&&predicted.x-r<w.x+w.w&&ny+r>w.y&&ny-r<w.y+w.h)){
-                predicted.y=ny;
-            }
-            // Respect zone boundary same as server
-            if(predicted.x < zoneSize + 8) predicted.x = zoneSize + 8;
-            if(predicted.x > W - zoneSize - 8) predicted.x = W - zoneSize - 8;
-            if(predicted.y < zoneSize + 8) predicted.y = zoneSize + 8;
-            if(predicted.y > H - zoneSize - 8) predicted.y = H - zoneSize - 8;
-        }
-
-        posInterval = setInterval(() => {
-            if(!gameActive || !myRoom) return;
-            predictMove();
-            const angle = predicted.initialized ? predicted.angle : 0;
-            socket.emit('puz:input', {
-                roomId: myRoom,
-                input: {
-                    up: !!(keys['ArrowUp']||keys['KeyW']),
-                    down: !!(keys['ArrowDown']||keys['KeyS']),
-                    left: !!(keys['ArrowLeft']||keys['KeyA']),
-                    right: !!(keys['ArrowRight']||keys['KeyD']),
-                    angle,
-                    shooting: mouseDown
-                }
-            });
-        }, 16);
-
-        socket.on('puz:state', state => {
-            mpState = state;
-            const me = state.players.find(p => p.id === myId);
-            if(me){
-                if(!predicted.initialized){
-                    predicted.x = me.x;
-                    predicted.y = me.y;
-                    predicted.initialized = true;
-                    gameWalls = generateWalls();
-                    console.log('predicted initialized at', predicted.x, predicted.y);
-                } else {
-                    // Gentle correction — sync with server slowly to prevent drift
-                    const drift = Math.hypot(predicted.x - me.x, predicted.y - me.y);
-                    if(drift > 60){
-                        predicted.x = me.x;
-                        predicted.y = me.y;
-                    }
-                }
-                document.getElementById('alive-txt').textContent = state.aliveCount + ' alive';
-                document.getElementById('hp-fill').style.width = (Math.max(0,me.hp)/me.maxHp*100)+'%';
-                document.getElementById('hp-fill').style.background = me.hp>50?'#4CFF6C':me.hp>25?'#FFD700':'#FF4444';
-                document.getElementById('hp-txt').textContent = Math.max(0,Math.round(me.hp));
-                document.getElementById('ammo-txt').textContent = me.reloading?'Reloading...':'Ammo: '+me.ammo+'/'+me.maxAmmo;
-                if(!me.alive && gameActive){
-                    placement = state.players.filter(p=>!p.alive).length;
-                    setTimeout(()=>showResult(placement), 600);
-                    stopGame();
-                }
-            }
-        });
-
-        socket.on('puz:kill', ({name, color}) => addElim(name, color));
-
-        socket.on('puz:end', ({winnerId, total}) => {
-            if(winnerId === myId){ setTimeout(()=>showResult(1), 600); stopGame(); }
-        });
-
-        socket.on('puz:zone', ({zoneSize: z, timer}) => {
-            targetZoneSize = z;
-            mpState.zoneSize = z;
-            document.getElementById('zone-txt').textContent = 'Zone closing: '+timer+'s';
-        });
-
-        animId = requestAnimationFrame(mpRenderLoop);
-        return;
-    }
+    bots=Array.from({length:TOTAL-1},(_,i)=>mkBot(i));
+    bullets=[]; zoneSize=0; placement=0; frameCount=0;
+    gameActive=true;
+    updateHUD();
+    startZone();
+    animId=requestAnimationFrame(gameLoop);
 };
 
 ctx.fillStyle='#1a2a1a'; ctx.fillRect(0,0,W,H);

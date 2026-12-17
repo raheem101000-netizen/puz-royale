@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Puz Royale</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Space+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
@@ -12,7 +13,6 @@ body{background:#080808;font-family:'Space Grotesk',sans-serif;}
 .pixel-bg{position:fixed;inset:0;opacity:0.07;background-image:repeating-linear-gradient(0deg,#4ab8ff 0px,#4ab8ff 1px,transparent 1px,transparent 20px),repeating-linear-gradient(90deg,#4ab8ff 0px,#4ab8ff 1px,transparent 1px,transparent 20px);}
 .scanline{position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,0.04) 3px,rgba(0,0,0,0.04) 4px);pointer-events:none;}
 .content{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;width:100%;max-width:720px;}
-.back{position:fixed;top:16px;left:20px;font-size:10px;color:rgba(100,180,255,0.4);text-decoration:none;font-family:'Press Start 2P',monospace;z-index:10;}
 .game-title{font-family:'Press Start 2P',monospace;font-size:28px;color:#FF3232;letter-spacing:2px;margin-bottom:8px;text-shadow:3px 3px 0px #7a0000;}
 .game-sub{font-family:'Press Start 2P',monospace;font-size:10px;color:rgba(255,50,50,0.5);letter-spacing:3px;margin-bottom:12px;}
 .zone-bar{display:flex;align-items:center;justify-content:center;gap:8px;font-family:'Press Start 2P',monospace;font-size:10px;color:#FF3232;margin-bottom:36px;}
@@ -51,7 +51,6 @@ canvas{display:block;width:100%;}
 <div class="page">
 <div class="pixel-bg"></div>
 <div class="scanline"></div>
-<a class="back" href="/">&lt; BACK</a>
 <div class="content">
   <div class="game-title">PUZ ROYALE</div>
   <div class="game-sub">BATTLE ROYALE</div>
@@ -86,11 +85,11 @@ canvas{display:block;width:100%;}
       <div class="pixel-corner"></div>
       <span class="mode-tag">MULTIPLAYER</span>
       <div class="mode-name">WITH FRIENDS</div>
-      <div class="mode-desc">Create a room. Share the code. Real players. No bots. Winner takes all.</div>
+      <div class="mode-desc">Create a room. Share the code. Real players. No bots. Last one standing wins.</div>
       <div class="mode-btn">PLAY ONLINE</div>
     </a>
   </div>
-  <div class="footer">PART OF THE KURVER PLATFORM</div>
+  <div class="footer">FREE TO PLAY · NO ACCOUNT NEEDED</div>
 </div>
 </div>
 <script>

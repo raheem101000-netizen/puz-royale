@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Puz Royale — Multiplayer</title>
+<title>Puz Royale — Online match</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 body{background:#05050f;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;font-family:system-ui;}
@@ -58,7 +59,7 @@ canvas{display:block;border-radius:0 0 6px 6px;cursor:crosshair;background:#1a1a
   </div>
 </div>
 
-<script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+<script src="/socket.io/socket.io.js"></script>
 <script>
 // ════════════════════════════════════════════════════════════════════════════
 // PURE RENDERER MULTIPLAYER — client NEVER simulates. Server is the only truth.
@@ -219,7 +220,7 @@ socket.on('connect', () => {
   myId = socket.id;
   socket.emit('puz:join', { roomId, name: myName, color: myColor });
   document.getElementById('wait-status').textContent = 'Joined room — starting…';
-  // Host trigger; server guards against double-start
+  // Ask to start; the server waits until everyone from the lobby has arrived
   setTimeout(() => socket.emit('puz:start', { roomId }), 700);
 });
 
@@ -227,7 +228,7 @@ socket.on('puz:lobby', ({ players, hostId }) => {
   const list = document.getElementById('wait-list');
   list.innerHTML = players.map(p => `
     <div class="wl-i"><div class="wl-d" style="background:${p.color}"></div>
-    <span class="wl-n">${p.name}${p.id===hostId?' 👑':''}</span></div>`).join('');
+    <span class="wl-n">${esc(p.name)}${p.id===hostId?' 👑':''}</span></div>`).join('');
   document.getElementById('wait-status').textContent =
     players.length + ' player' + (players.length===1?'':'s') + ' in room';
 });
@@ -262,11 +263,25 @@ socket.on('puz:zone', ({ zoneSize: z, timer }) => {
   document.getElementById('zone-txt').textContent = 'Zone closing: ' + Math.max(0, timer) + 's';
 });
 
-socket.on('puz:kill', ({ name, color }) => addElim(name, color));
+let resultShown = false;
+socket.on('puz:kill', ({ id, name, color, place }) => {
+  addElim(name, color);
+  // place = how many have been eliminated so far, so the first one out finishes last
+  if(id === myId && !resultShown){ resultShown = true; showResult(serverPlayers.length - place + 1, serverPlayers.length); }
+});
 
 socket.on('puz:end', ({ winnerId, total }) => {
+  if(resultShown) return;
+  resultShown = true;
   showResult(winnerId === myId ? 1 : 2, total);
 });
+
+socket.on('puz:full', () => {
+  document.getElementById('wait-status').textContent = 'This match has already started.';
+  setTimeout(() => { location.href = '/rooms'; }, 2500);
+});
+
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
 // ════════════════════════════════════════════════════════════════════════════
 // INPUT — send to server every 50ms. Angle uses MY server position (truth).

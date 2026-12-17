@@ -112,13 +112,19 @@ function killInRoom(room, entity, io) {
     if(!entity.alive) return;
     entity.alive=false; room.aliveCount--;
     room.placement++;
-    io.to(room.id).emit('puz:kill',{name:entity.name,color:entity.color,place:room.placement});
+    io.to(room.id).emit('puz:kill',{id:entity.id,name:entity.name,color:entity.color,place:room.placement});
+    checkWinner(room, io);
+}
+
+// The match ends when one player (or nobody) is left alive.
+function checkWinner(room, io) {
+    if(room.finished) return;
     const alive=Object.values(room.players).filter(p=>p.alive);
-    if(alive.length===1){
-        io.to(room.id).emit('puz:end',{winnerId:alive[0].id,winnerName:alive[0].name,total:Object.keys(room.players).length});
-        stopPuzRoom(room);
-    }
-    if(alive.length===0) stopPuzRoom(room);
+    if(alive.length>1) return;
+    const winner=alive[0];
+    io.to(room.id).emit('puz:end',{winnerId:winner?winner.id:null,winnerName:winner?winner.name:null,total:Object.keys(room.players).length});
+    room.finished=true;
+    stopPuzRoom(room);
 }
 
 function puzTick(room, io) {
@@ -201,4 +207,4 @@ function stopPuzRoom(room) {
     if(room.zoneInterval){clearInterval(room.zoneInterval);room.zoneInterval=null;}
 }
 
-module.exports={createPuzRoom,addHumanPlayer,addBot,startPuzRoom,stopPuzRoom,puzRooms,W,H,generateWalls};
+module.exports={createPuzRoom,addHumanPlayer,addBot,startPuzRoom,stopPuzRoom,checkWinner,puzRooms,W,H,generateWalls};

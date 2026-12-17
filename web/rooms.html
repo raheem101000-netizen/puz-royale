@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Puz Royale — Rooms</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
@@ -55,7 +56,7 @@ body{font-family:'Space Grotesk',sans-serif;background:#080808;color:#fff;min-he
 /* Action bar */
 .action-bar{display:flex;gap:8px;padding:14px 18px;border-top:1px solid rgba(255,255,255,0.07);}
 .btn-ready{flex:1;padding:12px;font-size:13px;font-family:'Space Grotesk',sans-serif;font-weight:700;border:none;border-radius:8px;cursor:pointer;transition:all .15s;background:rgba(255,50,50,0.15);color:#FF5555;border:2px solid rgba(255,50,50,0.3);}
-.btn-ready.paid{background:#4CFF6C;color:#020818;border-color:#4CFF6C;}
+.btn-ready.done{background:#4CFF6C;color:#020818;border-color:#4CFF6C;}
 .btn-ready:disabled{opacity:.4;cursor:not-allowed;}
 .btn-start{padding:12px 20px;font-size:13px;font-family:'Space Grotesk',sans-serif;font-weight:700;border:none;border-radius:8px;cursor:pointer;background:#FF3232;color:#fff;display:none;}
 .btn-start.visible{display:block;}
@@ -128,20 +129,8 @@ body{font-family:'Space Grotesk',sans-serif;background:#080808;color:#fff;min-he
           <input class="chat-input" id="chat-input" placeholder="Say something..." maxlength="120" onkeydown="chatKeydown(event)">
           <button class="btn btn-ghost btn-sm" onclick="sendChat()">Send</button>
         </div>
-        <div id="map-selector" style="display:none;padding:14px 18px 0;">
-          <div style="font-family:'Press Start 2P',monospace;font-size:7px;color:rgba(100,180,255,0.4);letter-spacing:2px;margin-bottom:10px;">SELECT MAP</div>
-          <select id="map-count" style="width:100%;background:#050e1a;color:#fff;border:1px solid rgba(74,184,255,0.3);border-radius:4px;padding:8px 10px;font-family:'Press Start 2P',monospace;font-size:7px;cursor:pointer;outline:none;">
-            <option value="2">2 players · 800×500 · ~3 min</option>
-            <option value="3">3 players · 1000×650 · ~4 min</option>
-            <option value="4">4 players · 1200×750 · ~5 min</option>
-            <option value="5">5 players · 1500×950 · ~7 min</option>
-            <option value="6">6 players · 1800×1100 · ~9 min</option>
-            <option value="7">7 players · 2100×1300 · ~10 min</option>
-            <option value="8" selected>8 players · 2400×1500 · ~12 min</option>
-          </select>
-        </div>
         <div class="action-bar">
-          <button class="btn-ready" id="ready-btn" onclick="clickReady()">💳 Pay &amp; Ready ($2)</button>
+          <button class="btn-ready" id="ready-btn" onclick="clickReady()">✓ Ready</button>
           <button class="btn-start" id="start-btn" onclick="clickStart()">▶ Start</button>
         </div>
         <div class="error-msg" id="room-error"></div>
@@ -190,18 +179,6 @@ body{font-family:'Space Grotesk',sans-serif;background:#080808;color:#fff;min-he
 
 <script src="/socket.io/socket.io.js"></script>
 <script>
-const devMode = new URLSearchParams(window.location.search).get('dev') === 'REMOVED';
-if (devMode) {
-    const startBtn = document.getElementById('start-btn') || document.querySelector('[id*=start]') || document.querySelector('[id*=play]');
-    if (startBtn) {
-        startBtn.classList.add('visible');
-        startBtn.disabled = false;
-        startBtn.style.opacity = '1';
-        startBtn.style.pointerEvents = 'auto';
-        startBtn.style.cursor = 'pointer';
-    }
-    window._puzPaid = true;
-}
 const socket = io();
 const COLORS = ['#4CFF6C','#FF4444','#FFD700','#4BA8FF','#FF8C00','#DA70D6','#00CED1','#FF69B4'];
 let myName = localStorage.getItem('puz_name') || 'Player' + Math.floor(Math.random()*1000);
@@ -216,16 +193,6 @@ document.getElementById('my-name').addEventListener('change', e => {
     myName = e.target.value.trim() || myName;
     localStorage.setItem('puz_name', myName);
 });
-
-// ── Stripe return handling ──────────────────────────────────────────────────
-const params = new URLSearchParams(window.location.search);
-if (params.get('paid') === 'true' && params.get('room')) {
-    currentRoomId = params.get('room');
-    socket.on('connect', () => {
-        socket.emit('room:join', { room: currentRoomId, player: { name: myName, color: myColor } });
-        setTimeout(() => socket.emit('room:ready'), 800);
-    });
-}
 
 // ── Socket events ───────────────────────────────────────────────────────────
 socket.on('room:list', ({ rooms }) => renderRoomList(rooms));
@@ -267,8 +234,7 @@ socket.on('room:launch:start', () => {
 });
 
 socket.on('room:game:start', data => {
-    const devParam = devMode ? '&dev=REMOVED' : '';
-    window.location.href = '/play-mp2?room=' + encodeURIComponent(data.roomId) + '&paid=true' + devParam;
+    window.location.href = '/play-mp2?room=' + encodeURIComponent(data.roomId);
 });
 
 socket.on('room:error', ({ message }) => {
@@ -350,10 +316,11 @@ function renderDetail(room) {
         </div>
     `).join('');
 
-    const readyCount = room.players.filter(p => p.ready).length;
     isMaster = room.master === socket.id;
+    const me = room.players.find(p => p.id === socket.id);
+    isReady = !!(me && me.ready);
     updateReadyBtn();
-    updateStartBtn(readyCount);
+    updateStartBtn(room.players);
     const shareSection = document.getElementById('share-section');
     if (isMaster && currentRoomId) {
         document.getElementById('share-link').value = window.location.origin + '/rooms?join=' + encodeURIComponent(currentRoomId);
@@ -378,63 +345,33 @@ function updateReadyBtn() {
     const btn = document.getElementById('ready-btn');
     if (isReady) {
         btn.textContent = '✓ Ready!';
-        btn.classList.add('paid');
+        btn.classList.add('done');
         btn.disabled = true;
     } else {
-        btn.textContent = '💳 Pay & Ready ($2)';
-        btn.classList.remove('paid');
+        btn.textContent = '✓ Ready';
+        btn.classList.remove('done');
         btn.disabled = false;
     }
 }
 
-function updateStartBtn(readyCount) {
+function updateStartBtn(players) {
     const btn = document.getElementById('start-btn');
-    const ms = document.getElementById('map-selector');
-    const isHost = devMode || isMaster;
-    if (ms) ms.style.display = isHost ? 'block' : 'none';
-    if (devMode) {
-        btn.classList.add('visible');
-        btn.disabled = false;
-        btn.style.opacity = '1';
-        btn.style.cursor = 'pointer';
-    } else {
-        btn.classList.toggle('visible', isMaster);
-        if (isMaster) btn.disabled = (readyCount || 0) < 3;
-    }
+    btn.classList.toggle('visible', isMaster);
+    if (!isMaster || !players) return;
+    const allReady = players.length >= 2 && players.every(p => p.ready);
+    btn.disabled = !allReady;
+    btn.title = players.length < 2 ? 'Waiting for a second player' : (allReady ? '' : 'Waiting for everyone to be ready');
 }
 
 // ── Ready / Start ───────────────────────────────────────────────────────────
-async function clickReady() {
+function clickReady() {
     if (isReady || !currentRoomId) return;
-    if (devMode) {
-        isReady = true;
-        updateReadyBtn();
-        socket.emit('room:ready');
-        setTimeout(() => {
-            const btn = document.getElementById('start-btn');
-            btn.classList.add('visible');
-            btn.disabled = false;
-            btn.style.opacity = '1';
-            btn.style.cursor = 'pointer';
-        }, 500);
-    } else {
-    try {
-        const res = await fetch('/create-multiplayer-checkout', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ roomId: currentRoomId, playerName: myName })
-        });
-        const data = await res.json();
-        if (data.url) window.location.href = data.url;
-        if (data.error) document.getElementById('room-error').textContent = data.error;
-    } catch(e) { console.error(e); }
-    }
+    socket.emit('room:ready');
 }
 
 function clickStart() {
     if (!currentRoomId) return;
-    const playerCount = parseInt(document.getElementById('map-count').value) || 8;
-    socket.emit('room:launch', devMode ? { dev: true, playerCount } : { playerCount });
+    socket.emit('room:launch');
 }
 
 // ── Chat ────────────────────────────────────────────────────────────────────
@@ -465,20 +402,6 @@ function closeModals() {
     document.getElementById('join-modal').classList.remove('open');
 }
 document.querySelectorAll('.modal-bg').forEach(m => m.addEventListener('click', e => { if(e.target===m) closeModals(); }));
-
-const payBtn = document.getElementById('pay-btn') || document.querySelector('[id*=pay]');
-if (devMode && payBtn) {
-    payBtn.addEventListener('click', function() {
-        window._puzPaid = true;
-        const startBtn = document.getElementById('start-btn') || document.querySelector('[id*=start]');
-        if (startBtn) {
-            startBtn.disabled = false;
-            startBtn.style.opacity = '1';
-            startBtn.style.pointerEvents = 'auto';
-            startBtn.style.cursor = 'pointer';
-        }
-    });
-}
 
 function copyLink(){
     const input = document.getElementById('share-link');

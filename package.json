@@ -1,6 +1,7 @@
 {
   "name": "puz-royale",
   "version": "1.0.0",
+  "description": "Free browser battle royale: solo vs bots or online rooms",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
@@ -9,11 +10,7 @@
     "node": ">=18"
   },
   "dependencies": {
-    "@neondatabase/serverless": "^1.1.0",
-    "dotenv": "^17.4.2",
     "express": "^4.18.2",
-    "resend": "^6.12.4",
-    "socket.io": "^4.7.2",
-    "stripe": "^22.2.0"
+    "socket.io": "^4.7.2"
   }
 }

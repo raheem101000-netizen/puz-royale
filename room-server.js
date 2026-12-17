@@ -1,7 +1,6 @@
 'use strict';
 
-// Curvytron-compatible room system built on Socket.io
-// Replicates the same room events as Curvytron77
+// Online lobby: create, list, join and leave rooms, chat, get ready and launch a match.
 
 const rooms = {};
 let roomCounter = 0;
@@ -27,12 +26,11 @@ function serializePlayer(player) {
         name: player.name,
         color: player.color,
         ready: player.ready,
-        paid: player.paid,
         master: player.master
     };
 }
 
-function setupRoomEvents(io) {
+function setupRoomEvents(io, { onLaunch } = {}) {
     io.on('connection', socket => {
         let currentRoom = null;
         let playerData = null;
@@ -42,7 +40,7 @@ function setupRoomEvents(io) {
             const roomId = generateRoomId();
             const room = {
                 id: roomId,
-                name: data.name || 'Room ' + roomCounter,
+                name: String(data.name || 'Room ' + roomCounter).slice(0, 24),
                 open: data.open !== false,
                 password: data.password || null,
                 master: socket.id,
@@ -55,10 +53,9 @@ function setupRoomEvents(io) {
 
             playerData = {
                 id: socket.id,
-                name: data.player?.name || 'Player',
+                name: String(data.player?.name || 'Player').slice(0, 16),
                 color: data.player?.color || '#ffffff',
                 ready: false,
-                paid: false,
                 master: true
             };
             room.players[socket.id] = playerData;
@@ -71,6 +68,7 @@ function setupRoomEvents(io) {
 
         // Join room
         socket.on('room:join', (data) => {
+            if (currentRoom) return socket.emit('room:error', { message: 'Leave your room first' });
             const room = rooms[data.room];
             if (!room) return socket.emit('room:error', { message: 'Room not found' });
             if (room.started) return socket.emit('room:error', { message: 'Game already started' });
@@ -79,10 +77,9 @@ function setupRoomEvents(io) {
 
             playerData = {
                 id: socket.id,
-                name: data.player?.name || 'Player',
+                name: String(data.player?.name || 'Player').slice(0, 16),
                 color: data.player?.color || '#ff4444',
                 ready: false,
-                paid: false,
                 master: false
             };
             room.players[socket.id] = playerData;
@@ -91,6 +88,8 @@ function setupRoomEvents(io) {
             socket.join(room.id);
             socket.emit('room:join', { room: serializeRoom(room), player: serializePlayer(playerData) });
             io.to(room.id).emit('room:player:join', { player: serializePlayer(playerData) });
+            // Everyone already in the room (the host too) gets the new player list right away
+            io.to(room.id).emit('room:state', serializeRoom(room));
             io.emit('room:update', { id: room.id, players: Object.keys(room.players).length });
         });
 
@@ -112,39 +111,41 @@ function setupRoomEvents(io) {
             if (!currentRoom) return;
             const msg = {
                 player: playerData ? playerData.name : 'Unknown',
-                content: data.content || data.message || '',
+                content: String(data.content || data.message || '').slice(0, 120),
                 time: Date.now()
             };
             currentRoom.messages.push(msg);
+            if (currentRoom.messages.length > 50) currentRoom.messages.shift();
             io.to(currentRoom.id).emit('room:talk', msg);
         });
 
-        // Ready — called after payment confirmed
+        // Ready (free) — the host can start once everyone is ready
         socket.on('room:ready', () => {
-            if (!currentRoom || !playerData) return;
+            if (!currentRoom || !playerData || currentRoom.started) return;
             playerData.ready = true;
-            playerData.paid = true;
-            currentRoom.players[socket.id] = playerData;
             io.to(currentRoom.id).emit('room:player:ready', { player: serializePlayer(playerData) });
             io.to(currentRoom.id).emit('room:state', serializeRoom(currentRoom));
         });
 
         // Launch — host starts game
-        socket.on('room:launch', (data) => {
-            const isDev = data && data.dev === true;
-            if (!currentRoom) return;
-            if (!isDev && currentRoom.master !== socket.id) return;
-            const readyPlayers = Object.values(currentRoom.players).filter(p => p.ready);
-            if (!isDev && readyPlayers.length < 1) {
-                return socket.emit('room:error', { message: 'Need at least 1 ready player' });
+        socket.on('room:launch', () => {
+            const room = currentRoom;
+            if (!room || room.started) return;
+            if (room.master !== socket.id) return;
+            const players = Object.values(room.players);
+            if (players.length < 2) {
+                return socket.emit('room:error', { message: 'Need at least 2 players' });
             }
-            currentRoom.playerCount = parseInt(data && data.playerCount) || Object.keys(currentRoom.players).length || 8;
-            currentRoom.started = true;
-            io.to(currentRoom.id).emit('room:launch:start');
+            if (players.some(p => !p.ready)) {
+                return socket.emit('room:error', { message: 'Everyone must be ready' });
+            }
+            room.started = true;
+            if (onLaunch) onLaunch(room.id, players.length);
+            io.to(room.id).emit('room:launch:start');
             setTimeout(() => {
-                io.to(currentRoom.id).emit('room:game:start', {
-                    roomId: currentRoom.id,
-                    players: Object.values(currentRoom.players).map(p => serializePlayer(p))
+                io.to(room.id).emit('room:game:start', {
+                    roomId: room.id,
+                    players: Object.values(room.players).map(p => serializePlayer(p))
                 });
             }, 3000);
         });
