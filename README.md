@@ -50,7 +50,7 @@ I designed, product-managed and built this, and I own the product, design and ar
 
 ## Run locally
 
-Requirements: Node.js 18 or newer.
+Requirements: Node.js 20 or newer.
 
 ```bash
 npm install
